@@ -850,7 +850,7 @@ void ChatWindow::solveMazeFromFile() {
     //});
 }
 //Function that sends text prompt of the drawn maze
-//test
+//test, testing, tested.
 void ChatWindow::explainMazePath()
 {
     if (lastGridPath.isEmpty()) {
