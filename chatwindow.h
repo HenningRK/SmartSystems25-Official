@@ -1,4 +1,5 @@
 #pragma once
+#include "pibridge.h"
 #include <QMainWindow>
 #include <QTextEdit>
 #include <QLineEdit>
@@ -38,11 +39,19 @@ private slots:
 
     void solveMazeFromFile(); // Solving mazes (drawn/pictures)
     void explainMazePath();
+
+
+
+    void autopilotTick();
 private:
 
+    // Autopilot for respinding to PI
+    QTimer *autopilotTimer = nullptr;
+    bool autopilotEnabled = false;
     void postChat(const QString &userText);
     void postImage(const QString &prompt, const QString &dataUrl);
     void appendToHistory(const QString &speaker, const QString &text);
+    void postDriveCommand(const QString &stateText);
 
     // UI
     QTextEdit *history;
@@ -70,4 +79,9 @@ private:
     QMediaCaptureSession captureSession;
     QVideoSink *videoSink = nullptr;
     QImage lastFrame;           // Latest frame as QImage
+
+    // Connection to PI
+    PiBridge *pi = nullptr;
+    SensorData currentSensors;
+    RobotStatus currentStatus;
 };

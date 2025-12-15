@@ -276,6 +276,29 @@ ChatWindow::ChatWindow(QWidget *parent)
     history->setPlaceholderText("Conversation will appear here...");
     input->setPlaceholderText("Type your message and press Enter…");
 
+    // Pi connector
+    PiBridge *pi = new PiBridge(QUrl("http://172.20.10.2:5000"), this);
+    pi->startPolling(1000);
+
+    connect(pi, &PiBridge::sensorsUpdated, this, [this](const SensorData &s) {
+        currentSensors = s;
+        appendToHistory("Pi", QString("front=%1 left=%2 right=%3")
+                                  .arg(s.front_cm).arg(s.left_cm).arg(s.right_cm));
+    });
+
+    connect(pi, &PiBridge::statusUpdated, this, [this](const RobotStatus &st) {
+        currentStatus = st;
+    });
+
+    connect(pi, &PiBridge::errorOccurred, this, [this](const QString &msg) {
+        appendToHistory("Error", msg);
+    });
+
+    // Autopilo
+    autopilotTimer = new QTimer(this);
+    autopilotTimer->setInterval(1500); // 0.6s between decisions
+    connect(autopilotTimer, &QTimer::timeout, this, &ChatWindow::autopilotTick);
+
     // Row with input + buttons
     auto *inputRow = new QHBoxLayout();
     inputRow->addWidget(input, 1);
@@ -303,6 +326,15 @@ ChatWindow::ChatWindow(QWidget *parent)
     layout->addWidget(preview);
     layout->addLayout(camRow);
 
+    // Button for autopilot
+    auto *autoBtn = new QPushButton("Autopilot", this);
+    inputRow->addWidget(autoBtn);
+    connect(autoBtn, &QPushButton::clicked, this, [this]() {
+        autopilotEnabled = !autopilotEnabled;
+        if (autopilotEnabled) autopilotTimer->start();
+        else autopilotTimer->stop();
+        appendToHistory("System", autopilotEnabled ? "Autopilot ON" : "Autopilot OFF");
+    });
 
     // Chat signals
     connect(sendBtn, &QPushButton::clicked, this, &ChatWindow::sendCurrentInput);
@@ -878,6 +910,133 @@ void ChatWindow::explainMazePath()
 
     // Send this as a normal user message to the chat
     postChat(prompt);
+}
+
+void ChatWindow::autopilotTick()
+{
+    if (!pi) return;
+    if (apiKey.isEmpty()) { appendToHistory("System", "API key missing."); return; }
+
+    // Example safety rule: if front is too close, stop immediately
+    if (currentSensors.front_cm > 0 && currentSensors.front_cm < 8.0) {
+        pi->sendCommand("STOP", 0);
+        appendToHistory("Safety", "Front too close → STOP");
+        return;
+    }
+
+    // Build prompt for AI
+    QString prompt = QString(
+                         "You are controlling a small robot car.\n"
+                         "Return ONLY JSON like {\"action\":\"FORWARD|TURN_LEFT|TURN_RIGHT|STOP\",\"cells\":N}.\n"
+                         "Rules:\n"
+                         "- If front_cm < 15: TURN_LEFT or TURN_RIGHT (or STOP if trapped).\n"
+                         "- FORWARD cells must be 1 to 3.\n"
+                         "Sensors:\n"
+                         "front_cm=%1\nleft_cm=%2\nright_cm=%3\n"
+                         ).arg(currentSensors.front_cm).arg(currentSensors.left_cm).arg(currentSensors.right_cm);
+
+    // Send to OpenAI using your existing postChat() flow
+    // Best practice: make a dedicated function postJsonCommand(prompt) that
+    // requests response_format json_object and parses it.
+    postChat(prompt);
+}
+
+void ChatWindow::postDriveCommand(const QString &stateText)
+{
+    if (apiKey.isEmpty()) { appendToHistory("System", "API key missing."); return; }
+    if (!pi) { appendToHistory("System", "PiBridge not initialized."); return; }
+
+    // Build a command-only conversation (don’t mix with your normal chat history)
+    QJsonArray msgs;
+
+    msgs.append(QJsonObject{
+        {"role", "system"},
+        {"content",
+            "You are controlling a small robot car.\n"
+            "Return ONLY valid JSON. No markdown. No extra text.\n"
+            "Schema:\n"
+            "{ \"action\": \"FORWARD|TURN_LEFT|TURN_RIGHT|STOP\", \"cells\": number }\n"
+            "Rules:\n"
+            "- If action is FORWARD, cells must be 1..3\n"
+            "- Otherwise cells must be 0\n"
+            "- Choose safe actions: if front distance is small, do not go forward.\n"
+        }
+    });
+
+    msgs.append(QJsonObject{
+        {"role", "user"},
+        {"content", stateText}
+    });
+
+    // Build request
+    QNetworkRequest req(QUrl("https://api.openai.com/v1/chat/completions"));
+    req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    req.setRawHeader("Authorization", QString("Bearer %1").arg(apiKey).toUtf8());
+
+    QJsonObject body;
+    body["model"] = "gpt-4o-mini";
+    body["messages"] = msgs;
+
+    // Force JSON output
+    body["response_format"] = QJsonObject{{"type","json_object"}};
+
+    auto *reply = net->post(req, QJsonDocument(body).toJson());
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        QByteArray payload = reply->readAll();
+        auto err = reply->error();
+        QString errStr = reply->errorString();
+        reply->deleteLater();
+
+        if (err != QNetworkReply::NoError) {
+            appendToHistory("Error", "OpenAI request failed: " + errStr);
+            return;
+        }
+
+        // Extract assistant content (same as you already do)
+        QString replyText;
+        QJsonDocument doc = QJsonDocument::fromJson(payload);
+        if (doc.isObject()) {
+            QJsonArray choices = doc.object()["choices"].toArray();
+            if (!choices.isEmpty()) {
+                replyText = choices[0].toObject()["message"].toObject()["content"].toString();
+            }
+        }
+
+        if (replyText.isEmpty()) {
+            appendToHistory("Error", "Empty AI command response.");
+            return;
+        }
+
+        // Parse command JSON from replyText
+        QJsonParseError perr{};
+        QJsonDocument cmdDoc = QJsonDocument::fromJson(replyText.toUtf8(), &perr);
+        if (perr.error != QJsonParseError::NoError || !cmdDoc.isObject()) {
+            appendToHistory("Error", "AI did not return valid JSON command.");
+            appendToHistory("AI (raw)", replyText.left(1000));
+            return;
+        }
+
+        QJsonObject cmd = cmdDoc.object();
+        QString action = cmd.value("action").toString();
+        int cells = cmd.value("cells").toInt(0);
+
+        // Validate + clamp for safety
+        static const QStringList allowed = {"FORWARD","TURN_LEFT","TURN_RIGHT","STOP"};
+        if (!allowed.contains(action)) {
+            appendToHistory("Error", "Invalid action from AI: " + action);
+            return;
+        }
+
+        if (action == "FORWARD") cells = qBound(1, cells, 3);
+        else cells = 0;
+
+        // Send to Pi
+        pi->sendCommand(action, cells);
+
+        // Optional: show what happened
+        appendToHistory("AI → Pi", QString("%1 (%2)").arg(action).arg(cells));
+    });
 }
 
 

@@ -9,7 +9,8 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QDebug>
-
+#include <QDesktopServices>
+#include <QUrl>
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
     , ui(new Ui::MainWindow)
@@ -63,10 +64,9 @@ void MainWindow::onApiReply(QNetworkReply *reply) {
 
 
 void MainWindow::on_button2_clicked() {
-    if (!dashboard) {
-        dashboard = new Dashboard(this);  // create once
+    const QUrl url("http://172.20.10.2:5000/");  // <-- your Pi dashboard URL
+
+    if (!QDesktopServices::openUrl(url)) {
+        qDebug() << "Failed to open Pi dashboard:" << url;
     }
-    dashboard->show();  // open the dashboard window
-    dashboard->raise();
-    dashboard->activateWindow();
 }
