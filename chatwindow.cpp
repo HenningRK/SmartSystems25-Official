@@ -276,6 +276,31 @@ ChatWindow::ChatWindow(QWidget *parent)
     history->setPlaceholderText("Conversation will appear here...");
     input->setPlaceholderText("Type your message and press Enter…");
 
+    // Queue for Pi commands
+    cmdTimer = new QTimer(this);
+    cmdTimer->setInterval(1200); // slow at first for safety
+    connect(cmdTimer, &QTimer::timeout, this, [this]() {
+        if (!executingPlan) { cmdTimer->stop(); return; }
+
+        if (!pi) {
+            executingPlan = false;
+            cmdTimer->stop();
+            appendToHistory("System", "Pi disconnected. Stopping plan execution.");
+            return;
+        }
+
+        if (cmdQueue.isEmpty()) {
+            executingPlan = false;
+            cmdTimer->stop();
+            appendToHistory("System", "Plan finished.");
+            return;
+        }
+
+        DriveCmd c = cmdQueue.dequeue();
+        pi->sendCommand(c.action, c.cells);
+    });
+
+
     // Pi connector
     PiBridge *pi = new PiBridge(QUrl("http://172.20.10.2:5000"), this);
     pi->startPolling(1000);
@@ -294,7 +319,7 @@ ChatWindow::ChatWindow(QWidget *parent)
         appendToHistory("Error", msg);
     });
 
-    // Autopilo
+    // Autopilot
     autopilotTimer = new QTimer(this);
     autopilotTimer->setInterval(1500); // 0.6s between decisions
     connect(autopilotTimer, &QTimer::timeout, this, &ChatWindow::autopilotTick);
@@ -335,6 +360,8 @@ ChatWindow::ChatWindow(QWidget *parent)
         else autopilotTimer->stop();
         appendToHistory("System", autopilotEnabled ? "Autopilot ON" : "Autopilot OFF");
     });
+
+
 
     // Chat signals
     connect(sendBtn, &QPushButton::clicked, this, &ChatWindow::sendCurrentInput);
@@ -886,30 +913,33 @@ void ChatWindow::solveMazeFromFile() {
 void ChatWindow::explainMazePath()
 {
     if (lastGridPath.isEmpty()) {
-        appendToHistory("System",
-                        "No maze path available yet. "
-                        "Press 'Solve Maze' first.");
+        appendToHistory("System", "No maze path available yet. Press 'Solve Maze' first.");
         return;
     }
 
+    // Convert BFS path -> moves (dir/steps)
     QString movesJson = pathToMoves(lastGridPath);
 
-    QString prompt =
-        "You are a navigation assistant for a small robot car in a maze.\n"
-        "The maze has already been solved by a BFS algorithm on a grid.\n"
-        "The path is given as a sequence of moves of the form "
-        "{\"dir\":\"E\",\"steps\":5} where dir is one of N,E,S,W and "
-        "steps is the number of grid cells.\n"
-        "Starting from the entrance and following the moves in order, "
-        "give clear step-by-step instructions using ONLY these commands:\n"
-        "- FORWARD <cells>\n"
-        "- TURN LEFT\n"
-        "- TURN RIGHT\n"
-        "Be concise and numbered (Step 1, Step 2, ...).\n"
-        "Here is the path:\n" + movesJson;
+    // Parse movesJson into QJsonArray bfsMoves
+    QJsonParseError perr{};
+    QJsonDocument doc = QJsonDocument::fromJson(movesJson.toUtf8(), &perr);
+    if (perr.error != QJsonParseError::NoError || !doc.isArray()) {
+        appendToHistory("Error", "pathToMoves() did not return a JSON array.");
+        appendToHistory("Debug", movesJson.left(400));
+        return;
+    }
+    QJsonArray bfsMoves = doc.array();
 
-    // Send this as a normal user message to the chat
+    // Queue + execute plan to Pi
+    enqueuePlanFromMoves(bfsMoves);
+    startPlanExecution();
+
+    // still ask AI to explain the plan (UI only)
+    QString prompt =
+        "Explain the following BFS plan to a human in simple steps (no JSON needed).\n"
+        "Moves JSON:\n" + movesJson;
     postChat(prompt);
+
 }
 
 void ChatWindow::autopilotTick()
@@ -1039,4 +1069,59 @@ void ChatWindow::postDriveCommand(const QString &stateText)
     });
 }
 
+void ChatWindow::enqueuePlanFromMoves(const QJsonArray &moves)
+{
+    cmdQueue.clear();
+
+    // Example assumption: start facing North
+    QString heading = "N";
+
+    auto turnTo = [&](const QString &target) {
+        // Minimal turning logic (improve later)
+        // N->E RIGHT, E->S RIGHT, S->W RIGHT, W->N RIGHT etc.
+        auto idx = [&](const QString &h){
+            if (h=="N") return 0; if (h=="E") return 1; if (h=="S") return 2; return 3;
+        };
+        int cur = idx(heading), tar = idx(target);
+        int diff = (tar - cur + 4) % 4;
+
+        if (diff == 1) { cmdQueue.enqueue({"TURN_RIGHT",0}); heading = target; }
+        else if (diff == 3) { cmdQueue.enqueue({"TURN_LEFT",0}); heading = target; }
+        else if (diff == 2) { cmdQueue.enqueue({"TURN_RIGHT",0}); cmdQueue.enqueue({"TURN_RIGHT",0}); heading = target; }
+    };
+
+    for (const auto &v : moves) {
+        QJsonObject m = v.toObject();
+        QString dir = m["dir"].toString();   // "N","E","S","W"
+        int steps = m["steps"].toInt();
+        while (steps > 0) {
+            int chunk = qMin(3, steps);
+            cmdQueue.enqueue({"FORWARD", chunk});
+            steps -= chunk;
+        }
+
+        turnTo(dir);
+
+        // safest: send FORWARD 1 repeatedly
+        for (int i=0; i<steps; ++i)
+            cmdQueue.enqueue({"FORWARD", 1});
+    }
+
+    appendToHistory("System", QString("Queued %1 commands.").arg(cmdQueue.size()));
+}
+
+void ChatWindow::startPlanExecution()
+{
+    if (!pi) {
+        appendToHistory("System", "Pi not connected. Plan will not execute.");
+        return;
+    }
+    if (cmdQueue.isEmpty()) {
+        appendToHistory("System", "No plan queued.");
+        return;
+    }
+    executingPlan = true;
+    cmdTimer->start();
+    appendToHistory("System", "Executing plan...");
+}
 

@@ -13,6 +13,8 @@
 #include <QImage>
 #include <QVector>
 #include <QPoint>
+#include <QQueue>
+#include <QTimer>
 
 //Multimedia
 #include <QCamera>
@@ -40,9 +42,10 @@ private slots:
     void solveMazeFromFile(); // Solving mazes (drawn/pictures)
     void explainMazePath();
 
-
-
     void autopilotTick();
+
+    void enqueuePlanFromMoves(const QJsonArray &moves);
+    void startPlanExecution();
 private:
 
     // Autopilot for respinding to PI
@@ -52,6 +55,13 @@ private:
     void postImage(const QString &prompt, const QString &dataUrl);
     void appendToHistory(const QString &speaker, const QString &text);
     void postDriveCommand(const QString &stateText);
+
+    // Queue for PI commands
+    struct DriveCmd { QString action; int cells; };
+
+    QQueue<DriveCmd> cmdQueue;
+    QTimer *cmdTimer = nullptr;
+    bool executingPlan = false;
 
     // UI
     QTextEdit *history;
