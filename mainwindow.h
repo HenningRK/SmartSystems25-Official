@@ -1,9 +1,13 @@
 #pragma once
 #include "chatwindow.h"
 #include "dashboard.h"   // include the new widget
+#include "pibridge.h"
 #include <QMainWindow>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
+
+class ChatWindow;
+class PiBridge;
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
@@ -27,6 +31,7 @@ private:
 
     QNetworkAccessManager *networkManager;
     ChatWindow *chatWindow = nullptr;
+    PiBridge *piBridge = nullptr;
 };
 
 

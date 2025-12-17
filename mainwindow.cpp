@@ -1,5 +1,8 @@
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
+#include "chatwindow.h"
+#include "pibridge.h"
+
 #include <QSslSocket>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkRequest>
@@ -11,6 +14,7 @@
 #include <QDebug>
 #include <QDesktopServices>
 #include <QUrl>
+
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
     , ui(new Ui::MainWindow)
@@ -19,6 +23,10 @@ MainWindow::MainWindow(QWidget *parent)
 {
     ui->setupUi(this);
     setWindowTitle("SmartSystems25");
+
+    // MainWindow has one PiBridge instance:
+    piBridge = new PiBridge(QUrl("http://172.20.10.2:5000"), this);
+    piBridge->startPolling(300);
 }
 
 MainWindow::~MainWindow() {
@@ -28,10 +36,14 @@ MainWindow::~MainWindow() {
 
 void MainWindow::on_button1_clicked() {
 
-    if (!chatWindow) chatWindow = new ChatWindow(this);  // create once
+    if (!chatWindow){
+        chatWindow = new ChatWindow(this, piBridge); // pass SAME PiBridge
+    }
+
     chatWindow->show();
     chatWindow->raise();
     chatWindow->activateWindow();
+
 
 }
 

@@ -5,6 +5,7 @@
 #include <QTimer>
 #include <QUrl>
 #include <QJsonObject>
+#include <QString>
 
 struct SensorData {
     double front_cm = 0;
@@ -18,10 +19,16 @@ struct RobotStatus {
     int last_cells = 0;
 };
 
+class QNetworkAccessManager;
+class QTimer;
+
 class PiBridge : public QObject {
     Q_OBJECT
 public:
     explicit PiBridge(const QUrl &baseUrl, QObject *parent = nullptr);
+
+    bool isConnected() const { return connected; }
+    QString baseUrl() const { return m_baseUrl; }
 
     void startPolling(int intervalMs = 300);
     void stopPolling();
@@ -33,14 +40,17 @@ signals:
     void statusUpdated(const RobotStatus &st);
     void errorOccurred(const QString &msg);
     void commandSent(const QString &action, int cells);
+    void connectionChanged(bool connected);
 
 private:
     void pollSensors();
     void pollStatus();
 
-    QNetworkAccessManager net;
-    QTimer timer;
+    QString m_baseUrl;
+    QNetworkAccessManager *net = nullptr;
+    QTimer *pollTimer = nullptr;
     QUrl base;
+    bool connected = false;
 
     SensorData lastSensors;
     RobotStatus lastStatus;

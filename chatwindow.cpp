@@ -250,8 +250,9 @@ static QString pathToMoves(const QVector<QPoint> &gridPath)
     return "[" + parts.join(",") + "]";
 }
 
-ChatWindow::ChatWindow(QWidget *parent)
+ChatWindow::ChatWindow(QWidget *parent, PiBridge *bridge)
     : QMainWindow(parent),
+    pi(bridge),
     history(new QTextEdit(this)),
     input(new QLineEdit(this)),
     sendBtn(new QPushButton("Send", this)),
@@ -278,7 +279,7 @@ ChatWindow::ChatWindow(QWidget *parent)
 
     // Queue for Pi commands
     cmdTimer = new QTimer(this);
-    cmdTimer->setInterval(1200); // slow at first for safety
+    cmdTimer->setInterval(600); // slow at first for safety
     connect(cmdTimer, &QTimer::timeout, this, [this]() {
         if (!executingPlan) { cmdTimer->stop(); return; }
 

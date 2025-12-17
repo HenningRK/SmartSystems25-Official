@@ -2,12 +2,17 @@
 
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QNetworkAccessManager>
+#include <QTimer>
 #include <QJsonDocument>
 
 PiBridge::PiBridge(const QUrl &baseUrl, QObject *parent)
-    : QObject(parent), base(baseUrl)
+    : QObject(parent),
+    base(baseUrl),
+    net(new QNetworkAccessManager(this)),
+    pollTimer(new QTimer(this))
 {
-    connect(&timer, &QTimer::timeout, this, [this]() {
+    connect(pollTimer, &QTimer::timeout, this, [this]() {
         pollSensors();
         pollStatus();
     });
@@ -15,21 +20,21 @@ PiBridge::PiBridge(const QUrl &baseUrl, QObject *parent)
 
 void PiBridge::startPolling(int intervalMs)
 {
-    timer.start(intervalMs);
+    pollTimer->start(intervalMs);
     pollSensors();
     pollStatus();
 }
 
 void PiBridge::stopPolling()
 {
-    timer.stop();
+    pollTimer->stop();
 }
 
 void PiBridge::pollSensors()
 {
     qDebug() << "Polling:" << base.resolved(QUrl("/sensors")).toString();
     QNetworkRequest req(base.resolved(QUrl("/sensors")));
-    auto *reply = net.get(req);
+    auto *reply = net->get(req);
 
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         QByteArray data = reply->readAll();
@@ -62,7 +67,7 @@ void PiBridge::pollSensors()
 void PiBridge::pollStatus()
 {
     QNetworkRequest req(base.resolved(QUrl("/status")));
-    auto *reply = net.get(req);
+    auto *reply = net->get(req);
 
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         QByteArray data = reply->readAll();
@@ -110,7 +115,7 @@ void PiBridge::sendCommand(const QString &action, int cells)
     QNetworkRequest req(base.resolved(QUrl("/command")));
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
 
-    auto *reply = net.post(req, QJsonDocument(body).toJson());
+    auto *reply = net->post(req, QJsonDocument(body).toJson());
 
     connect(reply, &QNetworkReply::finished, this, [this, reply, action, cells]() {
         QByteArray data = reply->readAll();

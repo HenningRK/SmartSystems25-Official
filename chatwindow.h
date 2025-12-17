@@ -22,11 +22,12 @@
 #include <QVideoSink>
 #include <QVideoFrame>
 
+class PiBridge;
 
 class ChatWindow : public QMainWindow {
     Q_OBJECT
 public:
-    explicit ChatWindow(QWidget *parent = nullptr);
+    explicit ChatWindow(QWidget *parent = nullptr, PiBridge *bridge = nullptr);
     ~ChatWindow() = default;
 
 private slots:
