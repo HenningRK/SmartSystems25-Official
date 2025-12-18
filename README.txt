@@ -1,11 +1,13 @@
 -------------------------------- Smart Systems 2025 -----------------------------------
+
 -----Introduction-----
 AI/GUI code performed through QT-programming language. Made for at university project at USN. Made for commucation between AI --> Raspberry pi --> Automatic car. 
 The AI is programmed in a way that it can describe enviorments through camera, solve mazes(through BFS), explain mazes for directions in coding language and normal conversation with added memory.
 
 -----Chatwindow.cpp-----
 Inside here is the main code for all of the AI. On the mainwindow this would be the "Connect to AI".
-Everything from restriction to the drawing tool and every function in which i mentioned above.
+Mainly where all code is stored and the main file for the AI.
+Everything from restriction to the drawing tool, camera funciton, explaining mazes, Autopilot and more.
 
 -----Chatwindow.h-----
 This is just a header-file for the AI.
@@ -34,3 +36,10 @@ Connects the buttons and makes sure that we get a new window when each button is
 
 -----Mainwindow.h-----
 Private slots and private variables to "Mainwindow.cpp".
+
+-----PiBridge.cpp-----
+The PiBridge is where i connect and communicate with the Raspberry Pi.
+Here i can "get" Pi data and visualize it through the AI.
+
+-----PiBridge.h----- 
+Stores private slots and variables for the "PiBridge" mainly.
