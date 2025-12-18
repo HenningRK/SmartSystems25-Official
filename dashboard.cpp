@@ -35,7 +35,7 @@ void Dashboard::readSensorData() {
     QByteArray data = serial->readAll();
     QString text = QString::fromUtf8(data).trimmed();
 
-    // Example: Arduino sends "123" (distance in cm)
+    // Arduino sends "123" (distance in cm)
     bool ok;
     int distance = text.toInt(&ok);
     if (ok) {

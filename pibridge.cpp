@@ -99,7 +99,7 @@ void PiBridge::pollStatus()
 
 void PiBridge::sendCommand(const QString &action, int cells)
 {
-    // basic validation: prevent nonsense from being sent
+    // Prevent nonsense from being sent
     static const QStringList allowed = {"FORWARD","TURN_LEFT","TURN_RIGHT","STOP"};
     if (!allowed.contains(action)) {
         emit errorOccurred("Blocked invalid action: " + action);

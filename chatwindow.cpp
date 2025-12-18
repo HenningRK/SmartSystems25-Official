@@ -910,7 +910,6 @@ void ChatWindow::solveMazeFromFile() {
     //});
 }
 //Function that sends text prompt of the drawn maze
-//test, testing, tested.
 void ChatWindow::explainMazePath()
 {
     if (lastGridPath.isEmpty()) {
@@ -935,7 +934,7 @@ void ChatWindow::explainMazePath()
     enqueuePlanFromMoves(bfsMoves);
     startPlanExecution();
 
-    // still ask AI to explain the plan (UI only)
+    // still ask AI to explain the plan
     QString prompt =
         "Explain the following BFS plan to a human in simple steps (no JSON needed).\n"
         "Moves JSON:\n" + movesJson;
@@ -948,7 +947,7 @@ void ChatWindow::autopilotTick()
     if (!pi) return;
     if (apiKey.isEmpty()) { appendToHistory("System", "API key missing."); return; }
 
-    // Example safety rule: if front is too close, stop immediately
+    // Safety rule: if front is too close, stop immediately
     if (currentSensors.front_cm > 0 && currentSensors.front_cm < 8.0) {
         pi->sendCommand("STOP", 0);
         appendToHistory("Safety", "Front too close → STOP");
@@ -967,8 +966,8 @@ void ChatWindow::autopilotTick()
                          ).arg(currentSensors.front_cm).arg(currentSensors.left_cm).arg(currentSensors.right_cm);
 
     // Send to OpenAI using your existing postChat() flow
-    // Best practice: make a dedicated function postJsonCommand(prompt) that
-    // requests response_format json_object and parses it.
+    // Make a dedicated function postJsonCommand(prompt) that
+    // Requests response_format json_object and parses it.
     postChat(prompt);
 }
 
@@ -977,7 +976,7 @@ void ChatWindow::postDriveCommand(const QString &stateText)
     if (apiKey.isEmpty()) { appendToHistory("System", "API key missing."); return; }
     if (!pi) { appendToHistory("System", "PiBridge not initialized."); return; }
 
-    // Build a command-only conversation (don’t mix with your normal chat history)
+    // Build a command-only conversation
     QJsonArray msgs;
 
     msgs.append(QJsonObject{
@@ -1024,7 +1023,7 @@ void ChatWindow::postDriveCommand(const QString &stateText)
             return;
         }
 
-        // Extract assistant content (same as you already do)
+        // Extract assistant content
         QString replyText;
         QJsonDocument doc = QJsonDocument::fromJson(payload);
         if (doc.isObject()) {
@@ -1065,7 +1064,7 @@ void ChatWindow::postDriveCommand(const QString &stateText)
         // Send to Pi
         pi->sendCommand(action, cells);
 
-        // Optional: show what happened
+        // Show what happened
         appendToHistory("AI → Pi", QString("%1 (%2)").arg(action).arg(cells));
     });
 }
@@ -1074,7 +1073,7 @@ void ChatWindow::enqueuePlanFromMoves(const QJsonArray &moves)
 {
     cmdQueue.clear();
 
-    // Example assumption: start facing North
+    // Start facing North
     QString heading = "N";
 
     auto turnTo = [&](const QString &target) {
